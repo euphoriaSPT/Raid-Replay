@@ -1,4 +1,4 @@
-# FilmMaker for Raid Replay 2.0.0
+# FilmMaker for Raid Replay 2.0.1
 
 **FilmMaker is experimental.** The editor is still in development. You may encounter bugs, and some parts of a replay can look or sound different from the live raid.
 

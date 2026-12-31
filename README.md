@@ -1,14 +1,14 @@
-# Raid Replay 2.0.0
+# Raid Replay 2.0.1
 
 Raid Replay automatically records your single-player raids in SPT. Watch a firefight from another player's perspective, inspect the shot that ended it, or use **FilmMaker** to turn the encounter into a video.
 
 **Windows · SPT 5.0.1 · EFT 1.3.5.1.48982 · BepInEx 6 IL2CPP**
 
-[Changes since 1.2.1](CHANGELOG.md) · [FilmMaker guide](docs/FilmMaker.md) · [Reporting a problem](docs/Diagnostics.txt)
+[Changelog](CHANGELOG.md) · [FilmMaker guide](docs/FilmMaker.md) · [Reporting a problem](docs/Diagnostics.txt)
 
 ## Install or update
 
-1. Close the game and download `RaidReplay-2.0.0-SPT-5.0.1.7z` from the release page.
+1. Close the game and download `RaidReplay-2.0.1-SPT-5.0.1.7z` from the release page.
 2. Extract the archive's `BepInEx` folder into your SPT folder, alongside `EscapeFromTarkov.exe`. When updating, replace the plugin files and keep your recordings and settings.
 3. Check that the plugin is at `BepInEx\plugins\RaidReplay\RaidReplay.dll`, then launch SPT.
 

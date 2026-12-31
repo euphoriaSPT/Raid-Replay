@@ -8,7 +8,7 @@ using System.Runtime.Loader;
 // Standalone metadata smoke test. Never invoke a Unity method or install a patch.
 static class UnityCheck
 {
-    const string ExpectedVersion = "2.0.0";
+    const string ExpectedVersion = "2.0.1";
     const BindingFlags Static = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
     static void Require(bool ok, string detail)
     {
@@ -141,6 +141,42 @@ static class UnityCheck
         bool Profile(int id)=>(bool)env.Invoke(null,new object[]{id});
         Require(Profile(525) && Profile(540) && Profile(15) && !Profile(524) && !Profile(115),
             "FilmMaker environment scenes");
+        // The global stack can be claimed before sceneLoaded, even on a second replay.
+        // Check each plan separately so another scene cannot supply the missing gate.
+        var environments = scenes.Keys.Where(Profile).ToArray();
+        foreach (int id in environments)
+        {
+            var plan = (HashSet<MethodBase>)collect.Invoke(null,new object[]{new[]{id}});
+            var gates = plan.Where(m=>m.DeclaringType.FullName=="RenderStackController").ToArray();
+            foreach (string name in new[]{"Initialize","Deinitialize","OnDestroy"})
+                Require(gates.Count(m=>m.Name==name && !Shared(m) && m.GetParameters().Length==0)==1,
+                    $"Scene {id} missing RenderStackController.{name} gate");
+            Require(!gates.Any(m=>m.Name=="Awake"),"Shared RenderStackController.Awake patched");
+            var init=plan.Where(m=>m.Name=="Init").Select(NameOf).ToHashSet();
+            Require(init.SetEquals(new[]{"EnvironmentManagerBase.Init","EFT.EnvironmentEffect.EnvironmentManager.Init"}),
+                $"Scene {id} missing environment isolation or unrelated Init blocked");
+            Require(!plan.Any(m=>NameOf(m)=="EnvironmentManagerBase.Awake" || m.Name=="CheckTriggersTick"),
+                "Unsafe environment hook");
+        }
+        Require(!methods.Any(m=>(m.Name=="Initialize" || m.Name=="Deinitialize") &&
+            m.DeclaringType.FullName!="RenderStackController"), "Unrelated initialization blocked");
+        Require(!mall.Any(m=>m.DeclaringType.FullName=="RenderStackController"),"Unexpected render gate on geometry-only plan");
+        var pending=isolation.GetField("pending",Static);
+        var owned=(HashSet<int>)isolation.GetField("owned",Static).GetValue(null);
+        var replayScene=isolation.GetMethod("IsReplayScene",Static);
+        bool Blocked(int handle,int index)=>(bool)replayScene.Invoke(null,new object[]{handle,index});
+        foreach (int index in new[]{67,525,525})
+        {
+            Require(!Blocked(42,index) && !Blocked(43,-1),"Live scene blocked before replay");
+            pending.SetValue(null,index);
+            Require(Blocked(42,index) && !Blocked(43,1),"Wrong scope during Awake");
+            owned.Add(42);
+            pending.SetValue(null,-1);
+            Require(Blocked(42,index) && !Blocked(43,index),"Wrong scene handle during teardown");
+            isolation.GetMethod("End",Static).Invoke(null,null);
+            Require(!Blocked(42,index),"Gate leaked into next raid");
+        }
+        Console.WriteLine($"PASS • RenderStack and EnvironmentManager isolation for {environments.Length} environment scenes, including Lab and both Factory variants");
         Require(mod.GetType("RaidReplay.FilmExposure")==null && mod.GetType("RaidReplay.FilmPost")==null,
             "Manual FilmMaker grading included");
         Require(scenes.ContainsKey(115) && scenes.ContainsKey(758) &&
