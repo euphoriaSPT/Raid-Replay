@@ -14,3 +14,4 @@ $process=Start-Process -FilePath $Editor -ArgumentList $arguments -WindowStyle H
 $result=Get-Content -LiteralPath $log | Where-Object {$_ -like 'TimingProbe max pixels*'}
 $result
 if($process.ExitCode -ne 0 -or !$result){throw "TimingProbe failed. See $log"}
+

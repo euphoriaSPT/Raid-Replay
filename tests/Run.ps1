@@ -9,13 +9,14 @@ if($LASTEXITCODE){throw 'Несовпадение метаданных сцен'
 $version=(& dotnet --list-sdks | Select-Object -Last 1)
 if ($version -notmatch '^(\S+) \[(.+)\]') {throw 'Нужен .NET SDK'}
 $csc=Join-Path "$($Matches[2])\$($Matches[1])" 'Roslyn\bincore\csc.dll'
-$files=@('src\BallisticEvents.cs','src\Model.cs','src\Language.cs','src\GearLayout.cs','src\KillTimeline.cs','src\Tape.cs','src\Motion.cs','src\SoundTape.cs','src\GrenadeTape.cs','src\ReplayItems.cs','tests\TapeChecks.cs','tests\MotionChecks.cs','tests\ReplayItemChecks.cs') | ForEach-Object {Join-Path $root $_}
+$files=@('src\BallisticEvents.cs','src\BoltClock.cs','src\Model.cs','src\Language.cs','src\GearLayout.cs','src\KillTimeline.cs','src\Tape.cs','src\Motion.cs','src\SoundTape.cs','src\GrenadeTape.cs','src\CaseTape.cs','src\ReplayItems.cs','tests\TapeChecks.cs','tests\MotionChecks.cs','tests\ReplayItemChecks.cs') | ForEach-Object {Join-Path $root $_}
 $files+=@('src\LabCylinders.cs','src\ReplaySettings.cs','src\SettingsLanguage.cs','tests\ArchiveChecks.cs') | ForEach-Object {Join-Path $root $_}
 $files+=@('src\HitTape.cs','src\HitCells.cs','src\HitFraming.cs','src\HitZoom.cs','tests\HitChecks.cs') | ForEach-Object {Join-Path $root $_}
 $files+=Join-Path $root 'src\TabTransition.cs'
 $files+=Join-Path $root 'src\ArchiveInput.cs'
 $files+=Join-Path $root 'src\MotionCodec.cs'
 $files+=Join-Path $root 'src\ReplayFonts.cs'
+$files+=Join-Path $root 'src\ModelLoadGate.cs'
 $files+=@('src\FilmProject.cs','tests\FilmProjectChecks.cs') | ForEach-Object {Join-Path $root $_}
 $files+=@('src\FilmRig.cs','tests\FilmRigChecks.cs') | ForEach-Object {Join-Path $root $_}
 $files+=@('src\FilmAudioMix.cs','src\FilmAudioWav.cs','tests\FilmAudioChecks.cs') | ForEach-Object {Join-Path $root $_}
@@ -31,7 +32,7 @@ if($LASTEXITCODE){throw 'Ошибка сборки тестов'}
 if($LASTEXITCODE){throw 'Ошибка проверки записи'}
 # Exercise the exact adapter sources offline with a command-recording test double.
 # The executable is isolated from the real game binaries and the plugin project.
-$adapter=@('src\Motion.cs','src\AnimatorBindings.cs','src\ItemCommands.cs','src\RaidAnimation.cs','tests\RaidAnimationHarness.cs','src\ReplayAnimator.cs','tests\AnimatorHarness.cs','tests\AnimatorChecks.cs') |
+$adapter=@('src\Motion.cs','src\AnimatorBindings.cs','src\ItemCommands.cs','src\RaidAnimation.cs','tests\RaidAnimationHarness.cs','src\ReplayAnimator.cs','src\WeaponContact.cs','tests\AnimatorHarness.cs','tests\AnimatorChecks.cs') |
     ForEach-Object {Join-Path $root $_}
 $systemRefs=$refs.FullName | ForEach-Object { "-r:$_" }
 & dotnet $csc -noconfig -nologo -nostdlib -optimize+ -target:exe -nowarn:0649 @systemRefs "-out:$dir\AnimatorChecks.dll" @adapter

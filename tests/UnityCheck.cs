@@ -8,7 +8,7 @@ using System.Runtime.Loader;
 // Standalone metadata smoke test. Never invoke a Unity method or install a patch.
 static class UnityCheck
 {
-    const string ExpectedVersion = "2.0.1";
+    const string ExpectedVersion = "2.1.0";
     const BindingFlags Static = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
     static void Require(bool ok, string detail)
     {

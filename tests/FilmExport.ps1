@@ -16,3 +16,4 @@ if($LASTEXITCODE){throw 'Ошибка сборки проверки видео'}
     Set-Content -Path "$dir\FilmExportChecks.runtimeconfig.json" -Encoding ASCII
 & dotnet "$dir\FilmExportChecks.dll" $dir (Get-Command ffmpeg.exe).Source (Get-Command ffprobe.exe).Source $Keep.IsPresent
 if($LASTEXITCODE){throw 'Ошибка проверки видео'}
+

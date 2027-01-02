@@ -1,4 +1,4 @@
-# FilmMaker for Raid Replay 2.0.1
+# FilmMaker for Raid Replay 2.1.0
 
 **FilmMaker is experimental.** The editor is still in development. You may encounter bugs, and some parts of a replay can look or sound different from the live raid.
 
@@ -42,7 +42,7 @@ Drag a diamond on the timeline to change when the camera reaches a keyframe. Cli
 | Input | Action |
 | --- | --- |
 | Hold right mouse button and move the mouse | Look around. |
-| **W A S D**, **Q** and **E** | Fly horizontally, down and up. Hold left **Shift** to speed up or left **Alt** to slow down. |
+| **WASD** and **Q/E** (QWERTY) or **ZQSD** and **A/E** (AZERTY) | Fly horizontally, down and up. Hold left **Shift** to speed up or left **Alt** to slow down. |
 | Scroll over the preview | Adjust the field of view. Use the right panel for yaw, pitch and roll. |
 | Click a player | Follow that player. Switch to **Weapon** or **POV** in the right panel. |
 | **Tab** | Toggle top view. Drag a keyframe to move it horizontally, drag the background to pan, or scroll to zoom. |
@@ -107,3 +107,6 @@ The editor passes camera settings to EFT's effects and applies recorded sun data
 Replay playback runs without a live raid or weather simulation. The sky, weather and effects that depend on previous frames can vary. Movement data drives active players, while falls and hit analysis use detailed poses when available. Existing SPT 5 recordings open without conversion, but updating the mod cannot add missing data.
 
 If a shot looks wrong, pause at the affected moment and open **F1 → Show report**. See [Reporting a problem](Diagnostics.txt) for the files to include.
+
+
+

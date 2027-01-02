@@ -4,7 +4,7 @@
     <Core>$(Game)\BepInEx\core</Core>
     <Interop>$(Game)\BepInEx\interop</Interop>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>2.0.1</Version>
+    <Version>2.1.0</Version>
     <LangVersion>latest</LangVersion>
     <EnableDefaultItems>false</EnableDefaultItems>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
@@ -28,3 +28,6 @@
     <Reference Include="$(Interop)\*.dll" Exclude="$(Interop)\Newtonsoft.Json.dll" Private="false" />
   </ItemGroup>
 </Project>
+
+
+

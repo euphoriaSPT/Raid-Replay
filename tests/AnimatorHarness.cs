@@ -5,11 +5,37 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using K=UnityEngine.AnimatorControllerParameterType;
+using V=System.Numerics.Vector3;
+using Q=System.Numerics.Quaternion;
 
 namespace UnityEngine
 {
-    internal struct Vector3 { public float x,y,z; }
-    internal struct Quaternion { public float x,y,z,w; }
+    internal struct Vector3
+    {
+        public float x,y,z;
+        public static implicit operator V(Vector3 v)=>new(v.x,v.y,v.z);
+        public static implicit operator Vector3(V v)=>new(){x=v.X,y=v.Y,z=v.Z};
+        public static Vector3 operator +(Vector3 a,Vector3 b)=>(V)a+(V)b;
+        public static Vector3 operator -(Vector3 a,Vector3 b)=>(V)a-(V)b;
+    }
+    internal struct Quaternion
+    {
+        public float x,y,z,w;
+        public static implicit operator Q(Quaternion q)=>new(q.x,q.y,q.z,q.w);
+        public static implicit operator Quaternion(Q q)=>new(){x=q.X,y=q.Y,z=q.Z,w=q.W};
+        public static Quaternion Inverse(Quaternion q)=>Q.Inverse(q);
+        public static Quaternion operator *(Quaternion a,Quaternion b)=>(Q)a*(Q)b;
+        public static Vector3 operator *(Quaternion q,Vector3 v)=>V.Transform(v,q);
+    }
+    internal sealed class Transform
+    {
+        public static implicit operator bool(Transform value)=>value!=null;
+        public Vector3 localPosition;
+        public Quaternion localRotation;
+        public Vector3 position=>localPosition;
+        public Quaternion rotation=>localRotation;
+        public void SetPositionAndRotation(Vector3 p,Quaternion q){localPosition=p;localRotation=q;}
+    }
     internal enum AnimatorControllerParameterType {Float=1,Int=3,Bool=4,Trigger=9}
     internal enum AnimatorCullingMode {AlwaysAnimate,CullCompletely}
     internal readonly record struct Parameter(int nameHash,K type);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -11,6 +12,7 @@ namespace RaidReplay
     {
         static void MotionChecks(string root)
         {
+            ModelLoads();
             foreach(var rig in Enum.GetValues<CharacterRig>())
             {
                 if(rig==CharacterRig.Unknown)continue;
@@ -85,6 +87,58 @@ namespace RaidReplay
             Console.WriteLine("PASS • EFT input channels, layer clocks, transitions, legacy motion, 24/30/60 fps, pause, seeks");
         }
 
+        static void ModelLoads()
+        {
+            var gate=new ModelLoadGate();
+            try { gate.TryStart(1,0,false,()=>throw new InvalidOperationException("constructor")); }
+            catch(InvalidOperationException ex) when(ex.Message=="constructor") { }
+            Check(!gate.Busy,"A model constructor failure must not block exit");
+            gate=new ModelLoadGate();
+            int starts=0;
+            void Begin()=>starts++;
+            Check(gate.TryStart(10,0,false,Begin),"First model starts immediately");
+            Check(!gate.TryStart(11,.25,true,Begin) && gate.Busy && starts==1,"Seeking cannot reuse an unfinished or cancelled loader");
+            gate.Finish(12);
+            Check(!gate.Busy && !gate.TryStart(12,.3,true,Begin) && !gate.TryStart(13,.31,true,Begin),
+                "A full frame separates completion and reuse");
+            Check(gate.TryStart(14,.32,true,Begin),"Seek may continue after the frame boundary");
+            gate.Finish(14);
+            Check(!gate.TryStart(16,.34,false,Begin) && starts==2,"Hot cache cannot spawn a burst during playback");
+            using var old=new MemoryStream();
+            using var last=new MemoryStream();
+            var current=old;
+            var replacement=last;
+            gate.Retire(16,ref current);
+            Check(current==null,"A failed switch must detach the old model before a reverse seek");
+            gate.Retire(17,ref replacement);
+            gate.Collect(17);
+            Check(old.CanWrite && last.CanWrite,"No immediate recycling of a rendered model");
+            gate.Collect(18);
+            Check(!old.CanWrite && last.CanWrite,"Recycle only after a complete frame");
+            gate.Collect(18,closing:true);
+            Check(!last.CanWrite,"Closing drains remaining models");
+            // Repeat issue #1 with synchronous cache hits and asynchronous loads.
+            foreach(int fps in new[]{30,60,144})
+            {
+                var ids=new Queue<int>(new[]{47,51,53,55,57,49,61});
+                gate=new ModelLoadGate();
+                int done=-1,previous=-fps;
+                for(int frame=0;frame<fps*3 && (ids.Count>0 || gate.Busy);frame++)
+                {
+                    if(frame==done)gate.Finish(frame);
+                    if(ids.Count==0 || !gate.TryStart(frame,(double)frame/fps,false,Begin))continue;
+                    Check(frame-previous>=fps*.1 && !gate.TryStart(frame,(double)frame/fps,false,Begin),
+                        "Starts must be serialized even when multiple actors appear in one tick");
+                    previous=frame;
+                    int id=ids.Dequeue();
+                    done=frame+id%4;
+                    if(frame==done)gate.Finish(frame);
+                }
+                Check(ids.Count==0 && !gate.Busy,"All seven models must finish");
+            }
+            Console.WriteLine("PASS • serialized model loads, seeks, cancelled loads, seven arrivals at 30/60/144 fps");
+        }
+
         static void ActionTrackChecks(string root)
         {
             var lib=new Library(Path.Combine(root,"action-archive"),_=>{});
@@ -115,6 +169,12 @@ namespace RaidReplay
                     tape.MotionHistory(frame.Poses[0],previous,float.IsNaN(previous),history,hands:true);
                 }
                 Seek(38);
+                tape.Seek(38/30f,out var selected,out _,out _);
+                var span=tape.ItemWindow(selected.Poses[0],selected.Time);
+                Check(span.start==0 && Math.Abs(span.end-44/30f)<.001f,"Use animation stops at the equipment change");
+                tape.Seek(1.7f,out selected,out _,out _);
+                span=tape.ItemWindow(selected.Poses[0],selected.Time);
+                Check(span.start==1.5f && Math.Abs(span.end-2)<.001f,"Seek into the second item");
                 Check(history.Count==11 && history[^1].Motion.HandsIdle && history[^2].Motion.Triggers==1 &&
                     history[^2].Motion.Has(Switch.Sprint) && history[1].Motion.Resets==1,"Action across chunks");
                 Seek(41,38/30f);
@@ -182,6 +242,72 @@ namespace RaidReplay
                 Check(r.BaseStream.Position==data.Length,"Motion boundary");
                 return frame;
             }
+            var contact=Controls(4);
+            Check(MotionFrame.ContactDegrees(.4206543f,0f) is >29f and <30f &&
+                MotionFrame.ContactDegrees(.4206543f,35f)==0 && MotionFrame.ContactDegrees(0,-5f)==0,
+                "Factory 16s: level mesh, existing deflection and release");
+            var moving=contact.Poses[0];
+            var free=Controls(3).Poses[0];
+            Check(!moving.Contact(free,.5f,out _,out _),"No pose correction during normal movement");
+            moving.Motion.RecordOverlap(true,.375f);
+            moving=Decode(Encode(contact)).Poses[0];
+            Check(moving.Motion[Axis.WeaponOverlapFloat]==.375f && moving.Motion.Body.Integers[2]==1 &&
+                moving.Contact(free,0,out _,out _) && moving.Contact(free,.7f,out _,out _) &&
+                free.Contact(moving,.3f,out _,out _),"Wall contact, entry and exit recorded on the original channels");
+            Check(!free.Contact(moving,0,out _,out _) && !moving.Contact(free,1,out _,out _),
+                "Pause and exact unblocked endpoints must preserve the native hold");
+            var anchor=moving.Motion.Weapon;
+            moving.Motion.Weapon=null;
+            Check(!free.Contact(moving,.5f,out _,out _),"No correction towards a missing contact anchor");
+            moving.Motion.Weapon=anchor;
+            free.ModelId++;
+            Check(moving.Contact(free,.5f,out var left,out var right) && left.Position.x==right.Position.x &&
+                !free.Contact(moving,.5f,out _,out _),"No interpolation across equipment changes");
+            moving.Motion.Imitation=true;
+            Check(!moving.Contact(moving,0,out _,out _),"Ignore stale simulated skeletons");
+            moving.Motion.Imitation=false;
+            moving.Motion.Weapon=new ItemAnchor(Point(400,0,0),moving.Rotation);
+            Check(!moving.Contact(moving,0,out _,out _),"Reject untrusted offsets");
+            var badContact=new MotionFrame();
+            badContact.RecordOverlap(false,float.NaN);
+            Check(badContact[Axis.WeaponOverlapFloat]==0 && badContact.Body.Integers[2]==0,"Invalid overlap strength");
+
+            var use=Generate(78,30,2);
+            var kitCenter=Pose.HoldItem(Point(-.04f,.09f,.02f),Point(.48f,1.20f,.19f),Point(.48f,1.32f,-.16f));
+            Check(kitCenter.y is >1.25f and <1.27f,"Factory 76s: Salewa follows both palms");
+            Check(Pose.HoldItem(Point(.56f,1.30f,0),Point(.49f,1.29f,.10f),Point(.49f,1.22f,-.13f)).x<.55f,
+                "Factory 90s: blister stays within reach");
+            var hand=use.Poses[0];
+            var raid=new RaidInfo();
+            foreach(string kit in new[]{"item_meds_afak","item_food_oatmeal","item_drink_purewater"})
+            {
+                raid.HandProps[hand.ModelId]=$"assets/content/weapons/usable_items/{kit}/{kit}_container.bundle";
+                hand.BonePositions[70]=hand.Joints[9];
+                hand.HandsBusy=false; // Early full-pose archives never set this bit for consumables.
+                var saved=Decode(Encode(use)).Poses[0];
+                Check(raid.UseItemPose(saved) && saved.Anchor(FilmRig.Prop,out _),"Restore both hands with "+kit);
+                Position(hand.BonePositions[12],saved.BonePositions[12]);
+                Position(hand.BonePositions[23],saved.BonePositions[23]);
+                Check(raid.ItemEnd(hand,saved)==saved,"Interpolate prop and hands together");
+                saved.Imitation=true;
+                Check(raid.ItemEnd(hand,saved)==hand,"Stop both the prop and hands before an imitated pose");
+                Check(!raid.UseItemPose(saved),"Ignore a culled rig");
+                saved.Imitation=false;
+                var previousProp=saved.BonePositions[70];
+                saved.BonePositions[70]=saved.Position;
+                Check(raid.ItemEnd(hand,saved)==hand,"Hold hands if the next prop anchor is missing");
+                saved.BonePositions[70]=previousProp;
+                saved.BonePositions[12]=saved.Position;
+                Check(raid.ItemEnd(hand,saved)==hand,"Do not move a prop away from a missing hand");
+                Check(!raid.UseItemPose(saved),"Missing palm falls back to native animation");
+            }
+            raid.HandProps[hand.ModelId]="assets/content/weapons/f1/weapon_grenade_f1_container.bundle";
+            Check(!raid.UseItemPose(hand),"Leave the grenade controller in charge");
+            raid.HandProps.Clear();
+            hand.HandsBusy=true;
+            Check(!raid.UseItemPose(hand),"Reload is not a consumable");
+            Console.WriteLine("PASS • wall contact, pauses, model changes, stale bones, meds, food and drink");
+
             var legacy=Generate(15,30,2);
             var original=Encode(legacy);
             Same(legacy,Decode(original,false));

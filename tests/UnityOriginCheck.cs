@@ -83,6 +83,26 @@ public static class UnityOriginCheck
             float reload=Peak("mr153_reload_loop");
             if(idle>.03f || reload<.15f)throw new Exception($"MP-155 markers idle={idle} reload={reload}");
             Debug.Log($"ReplayOrigin MP-155 left marker idle={idle:F3}m reload={reload:F3}m");
+            var mesh=links.First(t=>t.name=="weapon");
+            var assembly=links.First(t=>t.name=="Weapon_root_anim" || t.name=="weapon_root_anim");
+            if(!marker.IsChildOf(assembly) || !mesh.IsChildOf(assembly))assembly=item.transform;
+            var previous=mesh.position;
+            var orientation=mesh.rotation;
+            var palm=mesh.InverseTransformPoint(marker.position);
+            var goal=previous+new Vector3(.14f,-.2f,.02f);
+            var tilt=Quaternion.Euler(33,16,-7)*orientation;
+            var contact=new RaidReplay.WeaponContact();
+            for(int i=0;i<30;i++)
+            {
+                contact.Apply(assembly,mesh,goal,tilt);
+                if(Vector3.Distance(mesh.position,goal)>.0005f || Quaternion.Angle(mesh.rotation,tilt)>.1f ||
+                    Vector3.Distance(mesh.InverseTransformPoint(marker.position),palm)>.0005f)
+                    throw new Exception("Wall contact missed the recorded pose or separated the IK marker");
+                contact.Restore();
+                if(Vector3.Distance(mesh.position,previous)>.0005f || Quaternion.Angle(mesh.rotation,orientation)>.1f)
+                    throw new Exception("Wall offset leaked into the next evaluation");
+            }
+            Debug.Log($"ReplayOrigin MP-155 wall contact and recovery, IK marker, 30 evaluations, root={assembly.name}");
         }
         finally { Object.DestroyImmediate(item); }
     }

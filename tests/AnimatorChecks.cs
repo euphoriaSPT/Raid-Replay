@@ -16,8 +16,30 @@ namespace RaidReplay
             new(){name=name,layers=layers,fields=fields.Select(f=>new Parameter(Hash(f.name),f.type)).ToArray(),
                 states={42,43,44,Hash("Base Layer.StateMachine_Move.MOVE")}};
 
+        static void CheckWallContact()
+        {
+            var root=new Transform{localPosition=new Vector3{x=9},localRotation=new Quaternion{w=1}};
+            var mesh=new Transform{localPosition=new Vector3{x=10},localRotation=new Quaternion{w=1}};
+            var goal=new Vector3{x=2,y=3,z=7};
+            var rotation=new Quaternion{z=.70710678f,w=.70710678f};
+            var contact=new WeaponContact();
+            for(int i=0;i<30;i++)
+            {
+                contact.Apply(root,mesh,goal,rotation);
+                var grip=root.position+root.rotation*new Vector3{x=.75f};
+                Require(System.Numerics.Vector3.Distance(root.position,new System.Numerics.Vector3(2,2,7))<.0001f &&
+                    System.Numerics.Vector3.Distance(grip,new System.Numerics.Vector3(2,2.75f,7))<.0001f,
+                    "Weapon offset must rotate the whole assembly about its mesh before IK");
+                contact.Restore();
+                Require(root.position.x==9 && root.position.y==0 && root.position.z==0 && root.rotation.w==1,
+                    "Contact leaked after releasing a wall or repeating a paused frame");
+            }
+            Console.WriteLine("PASS • weapon contact, rigid grip and restoration over 30 paused frames");
+        }
+
         static void Main()
         {
+            CheckWallContact();
             var body=Layout("PlayerAnimController",new[]{"Base Layer","Additive_FP_Offsets","Weapon","Other"},
                 ("Level",K.Float),("Speed",K.Float),("Direct_X",K.Float),("Tilt",K.Float),("Aim_angle",K.Float),
                 ("WeaponTypeFloat",K.Float),("WeaponType",K.Int),("ThirdPersonFloat",K.Float),("ThirdPerson",K.Bool),

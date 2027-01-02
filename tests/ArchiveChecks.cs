@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using BepInEx.Configuration;
+using UnityEngine;
 
 namespace RaidReplay
 {
@@ -183,9 +184,29 @@ namespace RaidReplay
             }
             Language.Update("ru");
             var options=Read();
+            (int,int,int) Move(params KeyCode[] held)=>options.Camera.Direction(k=>Array.IndexOf(held,k)>=0);
+            Check(Move(KeyCode.W,KeyCode.A,KeyCode.Q)==(-1,-1,1) && Move(KeyCode.Z)==(0,0,0),
+                "Existing config keeps WASD and Q/E");
+            options.Azerty.Value=true;
+            Check(Move(KeyCode.Q)==(-1,0,0) && Move(KeyCode.A)==(0,-1,0) && Move(KeyCode.W)==(0,0,0),
+                "AZERTY left and descend must be independent");
+            Check(Move(KeyCode.Z,KeyCode.E,KeyCode.D)==(1,1,1) && Move(KeyCode.S)==(0,0,-1) &&
+                Move(KeyCode.Z,KeyCode.S,KeyCode.Q,KeyCode.D,KeyCode.A,KeyCode.E)==(0,0,0),
+                "AZERTY diagonal and opposite keys");
             Check(options.RecordingHz==0 && options.Hz.Value==60,"Existing recording switch and rate");
             Check(!options.AutoClean.Value && options.Zoom.Value==100,"No cleanup or zoom by default");
             Check(options.TrailSeconds(false)==.07f && options.TrailSeconds(true)==2.8f,"Default trails");
+            var burst=new System.Collections.Generic.List<Shot>{
+                new(){Actor=0,Time=0},new(){Actor=1,Time=.02f},
+                new(){Actor=0,Time=.03f,Secondary=true},new(){Actor=0,Time=.08f}};
+            BallisticEvents.IndexCadence(burst);
+            Check(BoltClock.FireDuration(600,burst[0].NextShotDelay,1)==.08f &&
+                BoltClock.FireDuration(600,burst[3].NextShotDelay,1)==.1f &&
+                BoltClock.FireDuration(900,1,1)==60f/900 &&
+                BoltClock.FireDuration(0,0,.8f)==.8f,"Bolt timing across actors and burst end");
+            options.ShowNormalTrails.Value=false;
+            Check(options.TrailSeconds(false)==0 && options.TrailSeconds(true)==2.8f,"Hide normal trails only");
+            options.ShowNormalTrails.Value=true;
             options.Record.Value=true;
             options.AutoClean.Value=true;
             options.Limit.Value=3;
@@ -196,6 +217,11 @@ namespace RaidReplay
             Check(Language.ArchiveSize(0)=="0 B" && Language.ArchiveSize(1536)=="1.5 KB" &&
                 Language.ArchiveSize(5L<<30)=="5 GB" && Language.ArchiveSize(null)=="—","English archive size");
             options=Read();
+            Check(Move(KeyCode.Z,KeyCode.Q)==(-1,0,1) && options.Camera.MoveLabel=="ZQSD" &&
+                options.Camera.HeightLabel=="A E","AZERTY controls and hints survive reload and language switch");
+            options.Azerty.Value=false;
+            Check(Move(KeyCode.Q)==(0,-1,0) && options.Camera.MoveLabel=="WASD" &&
+                options.Camera.HeightLabel=="Q E","Switch back without restarting");
             Language.Update("ru");
             Check(options.RecordingHz==60 && options.AutoClean.Value && options.Limit.Value==3 &&
                 options.Zoom.Value==110 && options.TrailSeconds(false)==2.8f &&

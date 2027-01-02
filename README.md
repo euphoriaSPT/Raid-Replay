@@ -1,4 +1,4 @@
-# Raid Replay 2.0.1
+# Raid Replay 2.1.0
 
 Raid Replay automatically records your single-player raids in SPT. Watch a firefight from another player's perspective, inspect the shot that ended it, or use **FilmMaker** to turn the encounter into a video.
 
@@ -8,11 +8,17 @@ Raid Replay automatically records your single-player raids in SPT. Watch a firef
 
 ## Install or update
 
-1. Close the game and download `RaidReplay-2.0.1-SPT-5.0.1.7z` from the release page.
+1. Close the game and download `RaidReplay-2.1.0-SPT-5.0.1.7z` from the release page.
 2. Extract the archive's `BepInEx` folder into your SPT folder, alongside `EscapeFromTarkov.exe`. When updating, replace the plugin files and keep your recordings and settings.
 3. Check that the plugin is at `BepInEx\plugins\RaidReplay\RaidReplay.dll`, then launch SPT.
 
 Existing SPT 5 recordings open without conversion. Record a new raid to capture the additional weapon actions and impact details introduced in 2.0.0. SPT 4 recordings cannot be imported.
+
+## New in 2.1.0
+
+The viewer uses EFT animations for food, drinks and medical items. Bolt and slide movement follows the firing rate. New raids capture additional data for weapon contact near walls.
+
+Press **F1 → Settings → Playback** to choose **AZERTY** for the free camera or set **Shot trails → Normal mode → Off** to hide trajectory lines. AZERTY uses **ZQSD** for movement and **A/E** for down and up.
 
 ## Your first replay
 
@@ -75,6 +81,8 @@ The build produces `dist\RaidReplay.dll`. To run the checks and copy the DLL int
 
 ### Optional checks
 
+Set **UNITY_EDITOR** to Unity.exe and **SPT_GAME** to your SPT folder. Run **pwsh -File ./tests/TestItemAnimation.ps1** to check playback and seeking for four EFT items in Unity.
+
 | Command | Requirements and purpose |
 | --- | --- |
 | `pwsh -File ./tests/FilmExport.ps1` | Tests video and audio export. Put both `ffmpeg.exe` and `ffprobe.exe` on PATH. |
@@ -86,3 +94,6 @@ The Unity scripts create temporary projects under `obj`.
 ## Credits
 
 The controls use [Lucide icons](assets/Lucide-LICENSE.txt).
+
+
+
