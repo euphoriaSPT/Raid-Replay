@@ -126,7 +126,7 @@ namespace RaidReplay
                 at+=40;
             }
             Row("K   /   Delete","Записать или обновить ключ   /   удалить","Add or update key   /   delete");
-            Row("WASD   /   Q E","Движение на паузе   /   вниз и вверх","Move while paused   /   down and up");
+            Row($"{settings.Camera.MoveLabel}   /   {settings.Camera.HeightLabel}","Движение на паузе   /   вниз и вверх","Move while paused   /   down and up");
             Row(Tr("ПКМ   /   Колесо","RMB   /   Wheel"),"Повернуть камеру   /   поле зрения","Look around   /   field of view");
             Row("Shift   /   Alt","Быстрый или точный полёт","Fast or precise movement");
             Row("Tab","План сверху. Перетащите ключ для правки пути","Top view. Drag a key to edit the path");

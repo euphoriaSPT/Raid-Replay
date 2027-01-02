@@ -17,7 +17,7 @@ namespace RaidReplay
         // PlayerBones' serialized references differ between MenuPlayer, Player and
         // PlayerSimple. All three share these actual named transforms in EFT 48982.
         static readonly string[] Names=BodyNames();
-        internal const int Weapon=29, Fingers=30, WeaponMesh=FilmRig.Mesh, Prop=FilmRig.Prop;
+        internal const int Weapon=FilmRig.Root, Fingers=30, WeaponMesh=FilmRig.Mesh, Prop=FilmRig.Prop;
         // Indices 0..60 are part of the existing tape format.
         internal static readonly ECharacterWeaponBones[] Links={
             ECharacterWeaponBones.Weapon_root_anim, ECharacterWeaponBones.weapon,
@@ -107,6 +107,8 @@ namespace RaidReplay
         readonly BinaryWriter file;
         readonly Dictionary<int,Transform[]> rigs=new Dictionary<int,Transform[]>();
         readonly Dictionary<int,int> current=new Dictionary<int,int>();
+        readonly Dictionary<int,Player> itemPlayers=new();
+        readonly Dictionary<int,AnimatorReader> itemReaders=new();
         int nextId;
         public ModelCapture(string dir,RaidInfo info)
         {
@@ -119,6 +121,8 @@ namespace RaidReplay
             try
             {
                 var hands=player.HandsController;
+                itemPlayers.Remove(actor);
+                itemReaders.Remove(actor);
                 var links=hands?.HandsHierarchy;
                 var root=links ? links.GetTransformOutOfRangeSafe(ECharacterWeaponBones.Weapon_root) : null;
                 var rig=Rig.Bones(player.PlayerBones,root ? root : player.PlayerBones.WeaponRoot?.Original);
@@ -166,6 +170,11 @@ namespace RaidReplay
                     if(GrenadeTape.Allowed(key))
                     {
                         info.HandProps[current[actor]]=key;
+                        if(key.StartsWith("assets/content/weapons/usable_items/",StringComparison.Ordinal))
+                        {
+                            itemPlayers[actor]=player;
+                            itemReaders[actor]=new AnimatorReader(true);
+                        }
                         var mesh=links ? ItemMesh.Main(links.gameObject) : null;
                         if(mesh)
                         {
@@ -185,7 +194,30 @@ namespace RaidReplay
         }
         public void Fill(Frame f)
         {
-            foreach(var p in f.Poses) Fill(p);
+            foreach(var p in f.Poses)
+            {
+                Fill(p);
+                if(!p.Alive || !itemPlayers.TryGetValue(p.Actor,out var player) || !player)continue;
+                try
+                {
+                    var input=new AnimatorInput(true);
+                    if(!itemReaders[p.Actor].Read(player.ArmsAnimatorCommon,input))continue;
+                    if(input.Layers.Length==0 || input.Layers[0].Id!=0 || input.Layers[0].State==0)continue;
+                    var state=input.Layers[0];
+                    if(!info.ItemAnimations.TryGetValue(p.ModelId,out var samples))
+                        info.ItemAnimations[p.ModelId]=samples=new();
+                    int variant=Array.IndexOf(AnimatorNames.HandIntegers,"AnimationVariant");
+                    if(samples.Count<3600)
+                        samples.Add(new UseSample{Time=f.Time,State=state.State,Phase=state.Phase,
+                            Variant=variant>=0 ? input.Integers[variant] : 0});
+                    else itemPlayers.Remove(p.Actor);
+                }
+                catch(Exception e)
+                {
+                    itemPlayers.Remove(p.Actor);
+                    Plugin.Log.LogWarning("Анимация предмета EFT",e);
+                }
+            }
         }
         public void Fill(Pose p)
         {
@@ -350,8 +382,10 @@ namespace RaidReplay
         static void AfterShift(PlayerBones __instance)
         {
             var current=solving;
-            if(current==null || current.playerBones.Pointer!=__instance.Pointer)return;
-            current.ApplyWeapon();
+            if(current==null || current.applied || current.playerBones.Pointer!=__instance.Pointer)return;
+            if(current.contactRoot)
+                current.contact.Apply(current.contactRoot,current.targets[1],current.contactPosition,current.contactRotation);
+            else current.ApplyWeapon();
             current.applied=true;
         }
         static void Selected(PlayerVisualRepresentation __0, ref Item __result)
@@ -434,13 +468,14 @@ namespace RaidReplay
         int heldSlot=-1;
         bool switchFailed;
         readonly bool hitView;
-        public Preview(ModelIndex index, int id, Transform parent,int layer,bool inspect,bool portrait=false,bool hitView=false)
+        public Preview(ModelIndex index, int id, Transform parent,int layer,bool inspect,bool portrait=false,bool hitView=false,
+            ModelLoadGate loads=null)
         {
             Id=id; this.layer=layer; this.parent=parent;
             this.hitView=hitView;
-            _=Load(index,inspect,portrait);
+            _=Load(index,inspect,portrait,loads);
         }
-        async Task Load(ModelIndex index,bool inspect,bool portrait)
+        async Task Load(ModelIndex index,bool inspect,bool portrait,ModelLoadGate loads)
         {
             PlayerVisualRepresentation visual=null;
             try
@@ -476,9 +511,13 @@ namespace RaidReplay
             }
             finally
             {
-                if(visual!=null) selection.Remove(visual);
-                finished=true;
-                if(closed || Failed) Release();
+                try
+                {
+                    if(visual!=null) selection.Remove(visual);
+                    finished=true;
+                    if(closed || Failed) Release();
+                }
+                finally { loads?.Finish(Time.frameCount); }
             }
         }
         bool twoHanded,portraitSolverFailed;
@@ -604,7 +643,14 @@ namespace RaidReplay
             if(!inspect && prefab && slot>=0)
             {
                 var held=outfit.Equipment.GetSlot((EquipmentSlot)slot)?.ContainedItem;
-                firearm=held?.TryCast<Weapon>()!=null;
+                var gun=held?.TryCast<Weapon>();
+                firearm=gun!=null;
+                boltRate=0;
+                if(firearm)
+                {
+                    try { if(!gun.BoltAction)boltRate=gun.FireRate; }
+                    catch(Exception e){Plugin.Log.LogWarning("Темп анимации EFT",e);}
+                }
 
                 if(!hitView)audio=Audio.Load(prefab,held);
             }

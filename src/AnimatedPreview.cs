@@ -39,9 +39,46 @@ namespace RaidReplay
         Pose priorA,priorB;
         MotionFrame estimated;
         float priorSeconds;
+        WeaponContact contact;
+        Transform contactRoot;
+        Vector3 contactPosition;
+        Quaternion contactRotation;
+
+        Animator boltAnimator;
+        int boltRate;
+        RuntimeAnimatorController boltAsset;
+        BoltPlayback boltPlayback;
+        bool boltFailed;
+        void ClearBolt()
+        {
+            boltPlayback?.Dispose();
+            boltPlayback=null;
+            boltAnimator=null;
+            boltAsset=null;
+            boltFailed=false;
+        }
+
+        internal void ShowBolt(Shot shot,float time)
+        {
+            boltPlayback?.Restore();
+            if(shot==null || !Armed || boltFailed || !boltAnimator || !boltAsset)return;
+            try
+            {
+                boltPlayback??=new BoltPlayback(boltAnimator.transform,boltAsset);
+                boltPlayback.Apply(time-shot.Time,boltRate,shot.NextShotDelay);
+            }
+            catch(Exception e)
+            {
+                ClearBolt();
+                boltFailed=true;
+                Plugin.Log.LogWarning("Анимация затвора EFT",e);
+            }
+        }
 
         void StopAnimation()
         {
+            ClearBolt();
+            contact.Restore();
             itemPlayback?.Dispose();
             itemPlayback=null;
             bodyPlayback?.Dispose();
@@ -50,6 +87,68 @@ namespace RaidReplay
             lastTime=float.NaN;
             priorA=priorB=null;
             estimated=null;
+        }
+
+        internal void PlaceItemPose(Pose a,Pose b,float t,bool firstPerson)
+        {
+            if(bodyPlayback!=null || itemPlayback!=null)StopAnimation();
+            Place(a,b,t,firstPerson);
+        }
+
+        internal void RecordedPalms(Pose a,Pose b,float t)
+        {
+            if(!Ready || !body)return;
+            ReachItem(a,b,t,8,68);
+            ReachItem(a,b,t,19,69);
+        }
+
+        // The body palms can stay idle while the item's palm links animate.
+        void ReachItem(Pose a,Pose b,float t,int index,int marker)
+        {
+            var shoulder=bones[index];
+            var elbow=bones[index+1];
+            var wrist=bones[index+4];
+            if(!shoulder || !elbow || !wrist || !a.Anchor(marker,out var start))return;
+            if(!b.Anchor(marker,out var end))end=start;
+            var goal=Vector3.Lerp(start.Position,end.Position,t);
+            ReachPalm(shoulder,elbow,wrist,goal,Quaternion.Slerp(start.Rotation,end.Rotation,t));
+        }
+
+        internal void ItemPalms(Transform left,Transform right,Transform[] fingers)
+        {
+            if(!Ready || !body)return;
+            ReachPalm(bones[8],bones[9],bones[12],left.position,left.rotation);
+            ReachPalm(bones[19],bones[20],bones[23],right.position,right.rotation);
+            for(int i=Rig.Fingers;i<Rig.WeaponMesh;i++)
+            {
+                if(!bones[i])continue;
+                var digit=fingers[i-Rig.Fingers];
+                if(digit)bones[i].localRotation=digit.localRotation;
+            }
+        }
+
+        static void ReachPalm(Transform shoulder,Transform elbow,Transform wrist,Vector3 goal,Quaternion rotation)
+        {
+            if(!shoulder || !elbow || !wrist)return;
+            var axis=goal-shoulder.position;
+            float upper=Vector3.Distance(shoulder.position,elbow.position);
+            float lower=Vector3.Distance(elbow.position,wrist.position);
+            if(axis.magnitude<.01f || upper<.01f || lower<.01f)return;
+            float distance=Mathf.Clamp(axis.magnitude,Mathf.Abs(upper-lower)+.001f,upper+lower-.001f);
+            axis.Normalize();
+            var bend=Vector3.ProjectOnPlane(elbow.position-shoulder.position,axis);
+            if(bend.sqrMagnitude<.000001f)bend=Vector3.ProjectOnPlane(Vector3.down,axis);
+            float along=(upper*upper-lower*lower+distance*distance)/(2*distance);
+            var offset=axis*along+bend.normalized*Mathf.Sqrt(Mathf.Max(0,upper*upper-along*along));
+            shoulder.rotation=Quaternion.FromToRotation(elbow.position-shoulder.position,offset)*shoulder.rotation;
+            elbow.rotation=Quaternion.FromToRotation(wrist.position-elbow.position,goal-elbow.position)*elbow.rotation;
+            wrist.rotation=rotation;
+        }
+
+        internal Vector3 HeldCenter(Vector3 center)
+        {
+            if(!bones[12] || !bones[23])return center;
+            return Pose.HoldItem(center,bones[12].position,bones[23].position);
         }
 
         MotionFrame Estimate(Pose a,Pose b,float seconds,bool bot)
@@ -75,6 +174,8 @@ namespace RaidReplay
                 Place(a,b.Motion==null ? b:a,t,firstPerson);
                 return;
             }
+            boltPlayback?.Restore();
+            contact.Restore();
             SetRoot(a,b,t,firstPerson);
             var position=body.position;
             var rotation=body.rotation;
@@ -135,11 +236,49 @@ namespace RaidReplay
             lastRevision=revision;
             if(targets==null || stowed || a.ModelId!=Id || switchFailed)return;
             if(bodyPlayback!=null)AnimateItem(a,input,next,t,step,previous,time,firstPerson,tape);
-            // The loaded EFT model owns weapon offsets, palms, fingers and IK.
+            // The loaded EFT model owns palms, fingers and IK. Only correct
+            // procedural wall contact, which is absent on a menu model.
             if(gripWarning || (!firearm && !throwable) || !nativePoser || !playerBones)return;
             try
             {
-                nativePoser.LateUpdate();
+                if(firearm && a.Contact(b,t,out var start,out var end) && targets[1])
+                {
+                    var mesh=targets[1];
+                    var assembly=weaponRoot && mesh.IsChildOf(weaponRoot) ? weaponRoot : targets[0];
+                    if(assembly && mesh.IsChildOf(assembly) && assembly.IsChildOf(body) &&
+                        !GameThread.Same(assembly,body))
+                    {
+                        contactRoot=assembly;
+                        contactPosition=Vector3.Lerp(start.Position,end.Position,t);
+                        contactRotation=Quaternion.Slerp(start.Rotation,end.Rotation,t);
+                        var aim=Quaternion.Slerp(a.Look,same ? b.Look : a.Look,t);
+                        float pressure=Mathf.Lerp(input[Axis.WeaponOverlapFloat],
+                            next?[Axis.WeaponOverlapFloat] ?? input[Axis.WeaponOverlapFloat],t);
+                        // The recorded mesh can stay level even with active contact.
+                        var forward=aim*Vector3.forward;
+                        var right=aim*Vector3.right;
+                        var barrel=contactRotation*Vector3.down;
+                        float dip=Vector3.SignedAngle(forward,Vector3.ProjectOnPlane(barrel,right),right);
+                        float correction=MotionFrame.ContactDegrees(pressure,dip);
+                        if(correction>0)
+                        {
+                            contactRotation=Quaternion.AngleAxis(correction,right)*contactRotation;
+                            contactPosition-=forward*(correction*.0025f);
+                        }
+                        applied=false;
+                        solving=this;
+                    }
+                }
+                try
+                {
+                    nativePoser.LateUpdate();
+                    if(contactRoot && !applied)
+                    {
+                        contact.Apply(contactRoot,targets[1],contactPosition,contactRotation);
+                        RestoreArmLengths();
+                    }
+                }
+                finally { solving=null;contactRoot=null; }
                 if(firearm && a.HandsBusy && !reloadReported)ReportReload(time);
                 if(!reported)
                 {
@@ -217,6 +356,8 @@ namespace RaidReplay
                     var asset=prefab ? prefab._originalAnimatorController:null;
                     if(!asset && prefab)asset=prefab.AnimatorController;
                     if(!asset)asset=target.runtimeAnimatorController;
+                    boltAnimator=target;
+                    boltAsset=asset;
                     var owner=prefab ? prefab.FirearmsAnimator:null;
                     var bound=owner?.Animator?.TryCast<UnityAnimatorWrapper>()?.Animator;
                     itemPlayback=new ReplayAnimator(target,asset,true,nativePoser,

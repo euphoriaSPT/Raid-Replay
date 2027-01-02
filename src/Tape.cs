@@ -474,6 +474,32 @@ namespace RaidReplay
             }
             return result;
         }
+        internal (float start,float end) ItemWindow(Pose pose,float time)
+        {
+            bool Found(Frame f)=>f.Poses.Exists(p=>p.Actor==pose.Actor && p.ModelId==pose.ModelId);
+            float start=time,end=time;
+            for(int i=cached;i>=0 && time-index[i].Start<65;i--)
+            {
+                var data=i==cached ? block : Read(i);
+                for(int j=i==cached ? sampleIndex : data.Length-1;j>=0;j--)
+                {
+                    if(!Found(data[j]))goto forward;
+                    start=data[j].Time;
+                }
+            }
+            forward:
+            for(int i=cached;i<index.Count && index[i].Start-time<65;i++)
+            {
+                var data=i==cached ? block : Read(i);
+                for(int j=i==cached ? sampleIndex : 0;j<data.Length;j++)
+                {
+                    if(!Found(data[j]))return (start,end);
+                    end=data[j].Time;
+                }
+            }
+            return (start,end);
+        }
+
         public void Seek(float time,out Frame a,out Frame b,out float alpha)
         {
             int lo=0, hi=index.Count;

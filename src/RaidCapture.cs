@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using EFT;
 using EFT.Ballistics;
+using EFT.InventoryLogic;
 using HarmonyLib;
 using UnityEngine;
 using Projectile = EFT.Ballistics.Shot;
@@ -378,6 +379,7 @@ namespace RaidReplay
             if(hands!=rig.Hands || !GameThread.Same(held,rig.Held))rig.Commands.Clear();
             rig.Held = held;
             rig.Hands = hands;
+            rig.UsingConsumable=held!=null && (held.TryCast<Meds>()!=null || held.TryCast<FoodDrink>()!=null);
             try { visual(rig.Index, player); }
             catch (Exception ex) { Report("модель игрока", ex); }
         }

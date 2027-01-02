@@ -87,6 +87,25 @@ namespace RaidReplay
             return result;
         }
 
+        // The shot list is already sorted. Index one actor at a time so
+        // overlapping bursts and secondary projectiles cannot change the clock.
+        internal static void IndexCadence(List<Shot> sorted)
+        {
+            var next=new Dictionary<int,float>();
+            for(int i=sorted.Count-1;i>=0;i--)
+            {
+                var shot=sorted[i];
+                shot.NextShotDelay=0;
+                if(shot.Secondary || shot.Actor<0)continue;
+                if(next.TryGetValue(shot.Actor,out float time))
+                {
+                    if(time-shot.Time<.01f)continue;
+                    shot.NextShotDelay=time-shot.Time;
+                }
+                next[shot.Actor]=shot.Time;
+            }
+        }
+
         internal static int After(List<Shot> sorted,float time,bool impact)
         {
             int lo=0,hi=sorted.Count;

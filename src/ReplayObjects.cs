@@ -47,6 +47,10 @@ namespace RaidReplay
         readonly Dictionary<int,float> releases=new();
         readonly Task loading;
         readonly Dictionary<string,Renderer> held=new(),thrown=new();
+        readonly Dictionary<string,(Transform rig,RuntimeAnimatorController controller)> itemAssets=new();
+        readonly Dictionary<int,ItemAnimation> animatedItems=new();
+        readonly Dictionary<int,(float start,float end)> windows=new();
+        readonly TapeReader recording;
         readonly Dictionary<string,AudioClip> audio=new(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string,SoundBank> banks=new(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string,GameObject> particles=new(StringComparer.OrdinalIgnoreCase);
@@ -68,6 +72,9 @@ namespace RaidReplay
         public ReplayObjects(string folder,RaidInfo info,WorldGraphics world,TapeReader frames,List<Shot> shots)
         {
             this.world=world; this.info=info;
+            recording=frames;
+            try { cases=Codec.LoadCases(folder); }
+            catch(Exception e){Warn("гильзы",e);}
             impacts=BallisticEvents.Impacts(shots);
             hasShots=shots.Count!=0;
             try{tape=GrenadeTape.Load(folder);}
@@ -97,6 +104,17 @@ namespace RaidReplay
                 }
                 foreach(var f in tape.Flights)Include(f.Bundle);
                 if(info.HandProps!=null)foreach(var key in info.HandProps.Values)Include(key);
+                var consumables=new List<string>();
+                foreach(var path in keys)
+                    if(path.StartsWith(ItemFolder,StringComparison.Ordinal) && path.EndsWith("_container.bundle",StringComparison.Ordinal))
+                        consumables.Add(path);
+                foreach(var path in consumables)
+                {
+                    Include(path[..path.LastIndexOf('/')]+"/client_assets.bundle");
+                    Include(path[..^"_container.bundle".Length]+".generated.bundle");
+                    if(path.StartsWith(ItemFolder+"item_syringe/",StringComparison.Ordinal))
+                        Include(ItemFolder+"item_syringe/item_syringe_container.bundle");
+                }
                 if(tape.Flights.Count>0)
                 {
                     keys.Add(AudioKey);keys.Add(BankKey);keys.Add(EffectsKey);
@@ -109,6 +127,11 @@ namespace RaidReplay
                 release=()=>token.Release();
                 await GameThread.Wait(EasyAssetsExtensions.LoadBundles(token));
                 if(disposed)return;
+                foreach(var path in consumables)
+                {
+                    try { BindItem(assets,path); }
+                    catch(Exception e){Warn("загрузка анимации "+path,e);}
+                }
                 foreach(var key in keys)
                 {
                     try
@@ -147,6 +170,79 @@ namespace RaidReplay
             finally{if(disposed)Release();}
         }
 
+        const string ItemFolder="assets/content/weapons/usable_items/";
+        void BindItem(IEasyAssets assets,string path)
+        {
+            string stem=path[..^"_container.bundle".Length];
+            string name=stem[(stem.LastIndexOf('/')+1)..];
+            bool syringe=path.StartsWith(ItemFolder+"item_syringe/",StringComparison.Ordinal);
+            RuntimeAnimatorController controller=null;
+            Transform rig=null;
+            void Read(string bundle)
+            {
+                if(!assets.System.Nodes.ContainsKey(bundle))return;
+                var entries=assets.System.Nodes[bundle].Data?.Assets;
+                if(entries==null)return;
+                foreach(var entry in entries)
+                {
+                    if(!entry)continue;
+                    if(entry.TryCast<RuntimeAnimatorController>() is { } asset &&
+                        (asset.name.Equals(name,StringComparison.OrdinalIgnoreCase) ||
+                         (syringe && asset.name=="item_syringe")))controller=asset;
+                    if(entry.TryCast<GameObject>() is not { } go)continue;
+                    if(go.name.Equals(name+".generated",StringComparison.OrdinalIgnoreCase))rig=go.transform;
+                    if(!rig && go.name.EndsWith("_container",StringComparison.Ordinal))
+                        foreach(var anim in go.GetComponentsInChildren<Animator>(true))
+                            if(anim && anim.name.EndsWith(".generated",StringComparison.Ordinal) &&
+                                !anim.name.EndsWith("_simple.generated",StringComparison.Ordinal)){rig=anim.transform;break;}
+                }
+            }
+            Read(path);
+            if(!rig)Read(stem+".generated.bundle");
+            if(!controller && syringe)Read(ItemFolder+"item_syringe/item_syringe_container.bundle");
+            // EasyAssets can expose only the container. Load its sibling
+            // controller and full skeleton from the already retained bundle.
+            T Load<T>(string file,string suffix) where T:UnityEngine.Object
+            {
+                if(!assets.System.Nodes.ContainsKey(file))return null;
+                var bundle=assets.System.Nodes[file].Data?.TryCast<EasyBundle>()?._bundle;
+                if(!bundle)return null;
+                var assetPath=file.EndsWith("_container.bundle",StringComparison.Ordinal)
+                    ? file[..^"_container.bundle".Length] : file[..^".bundle".Length];
+                foreach(string actual in bundle.GetAllAssetNames())
+                {
+                    if(!actual.Equals(assetPath+suffix,StringComparison.OrdinalIgnoreCase))continue;
+                    var entries=bundle.LoadAssetWithSubAssets_Internal(actual,
+                        Il2CppInterop.Runtime.Il2CppType.Of<T>());
+                    if(entries!=null)foreach(var entry in entries)
+                        if(entry && entry.TryCast<T>() is { } result)return result;
+                }
+                return null;
+            }
+            if(!controller)controller=Load<RuntimeAnimatorController>(path,".controller");
+            if(!controller && syringe)
+                controller=Load<RuntimeAnimatorController>(ItemFolder+"item_syringe/item_syringe_container.bundle",".controller");
+            if(!rig)
+            {
+                var generated=Load<GameObject>(path,".generated.prefab");
+                if(!generated)generated=Load<GameObject>(stem+".generated.bundle",".prefab");
+                if(generated)rig=generated.transform;
+            }
+            if(!controller && rig)controller=rig.GetComponent<Animator>()?.runtimeAnimatorController;
+            if(!controller && rig)
+                foreach(var loaded in Resources.FindObjectsOfTypeAll<RuntimeAnimatorController>())
+                    if(loaded && loaded.name.Equals(syringe ? "item_syringe" : name,StringComparison.OrdinalIgnoreCase))
+                    {
+                        controller=loaded;
+                        break;
+                    }
+            if(controller && rig)
+            {
+                itemAssets[path]=(rig,controller);
+                Plugin.Log.Note($"EFT item assets | {path} rig={rig.name} controller={controller.name}");
+            }
+        }
+
         void ReadItem(string key,GameObject root)
         {
             if(root.GetComponent<GrenadePrefab>() is { } grenade && grenade.GrenadeItself)
@@ -155,6 +251,21 @@ namespace RaidReplay
                 if(visual)thrown[key]=visual;
             }
             var prefab=root.GetComponent<WeaponPrefab>();
+            if(!itemAssets.ContainsKey(key) && prefab && key.StartsWith(ItemFolder,StringComparison.Ordinal))
+            {
+                var controller=prefab._originalAnimatorController;
+                if(!controller)controller=prefab.AnimatorController;
+                foreach(var rig in root.GetComponentsInChildren<Animator>(true))
+                {
+                    if(!rig || !rig.name.EndsWith(".generated",StringComparison.Ordinal) ||
+                        rig.name.EndsWith("_simple.generated",StringComparison.Ordinal))continue;
+                    if(!controller)controller=rig.runtimeAnimatorController;
+                    if(controller)itemAssets[key]=(rig.transform,controller);
+                    break;
+                }
+                if(!itemAssets.ContainsKey(key) && controller && prefab.Hierarchy)
+                    itemAssets[key]=(prefab.Hierarchy.transform,controller);
+            }
             if(!prefab && held.ContainsKey(key))return;
             var renderer=ItemMesh.Main(prefab && prefab._weaponObject ? prefab._weaponObject : root);
             if(renderer)held[key]=renderer;
@@ -257,35 +368,73 @@ namespace RaidReplay
             if(!model.activeSelf)model.SetActive(true);
         }
 
-        public void Hand(int actor,Pose a,Pose b,float alpha)
+        bool PlayItem(string key,Pose a,Pose b,float alpha,Preview preview,float time)
+        {
+            if(!itemAssets.TryGetValue(key,out var asset))
+            {
+                if(!Loading)Warn("нет контроллера предмета "+key);
+                return false;
+            }
+            try
+            {
+                if(!animatedItems.TryGetValue(a.Actor,out var item) || item.Key!=key)
+                {
+                    item?.Dispose();
+                    animatedItems.Remove(a.Actor);
+                    item=new ItemAnimation(world,asset.rig,asset.controller){Key=key};
+                    animatedItems.Add(a.Actor,item);
+                }
+                List<UseSample> samples=null;
+                info.ItemAnimations?.TryGetValue(a.ModelId,out samples);
+                if(!windows.TryGetValue(a.ModelId,out var window))
+                    windows[a.ModelId]=window=recording.ItemWindow(a,time);
+                if(item.Show(preview,a,b,alpha,time,samples,window))return true;
+                Warn("нет состояния анимации EFT "+key);
+                return false;
+            }
+            catch(Exception e)
+            {
+                itemAssets.Remove(key);
+                Warn("контроллер EFT "+key,e);
+                return false;
+            }
+        }
+
+        public void Hand(int actor,Pose a,Pose b,float alpha,Preview preview,float time)
         {
             if(info.HandProps==null || !info.HandProps.TryGetValue(a.ModelId,out var key) ||
-               key==null || !held.TryGetValue(key,out var renderer))return;
+               key==null)return;
+            bool usable=info.UseItemPose(a);
+            if(usable && PlayItem(key,a,b,alpha,preview,time))return;
+            if(usable)preview.RecordedPalms(a,b,alpha);
+            if(!held.TryGetValue(key,out var renderer))return;
             try
             {
                 if(a.ModelId!=b.ModelId)b=a;
-                int index=Rig.Prop;
-                if(!a.Anchor(index,out var from))
-                {
-                    index=Rig.WeaponMesh;
-                    if(!a.Anchor(index,out from))
-                    {
-                        index=Rig.Weapon;
-                        if(!a.Anchor(index,out from))return;
-                    }
-                }
+                int index=a.ItemPoint;
+                if(index<0 || !a.Anchor(index,out var from))return;
                 if(!b.Anchor(index,out var to))to=from;
-                Draw(renderer,Vector3.Lerp(from.Position,to.Position,alpha),
-                    Quaternion.Slerp(from.Rotation,to.Rotation,alpha));
+                var position=Vector3.Lerp(from.Position,to.Position,alpha);
+                var rotation=Quaternion.Slerp(from.Rotation,to.Rotation,alpha);
+                if(usable)
+                {
+                    var mesh=ItemMesh.Geometry(renderer);
+                    if(!mesh)return;
+                    var offset=rotation*Vector3.Scale(mesh.bounds.center,renderer.transform.lossyScale);
+                    position=preview.HeldCenter(position+offset)-offset;
+                }
+                Draw(renderer,position,rotation);
             }
             catch(Exception e){Warn("предмет в руках "+actor,e);}
         }
         public void EndFrame()
         {
+            foreach(var item in animatedItems.Values)if(!item.Visible)item.Hide();
             for(int i=used;i<models.Count;i++)if(models[i].activeSelf)models[i].SetActive(false);
         }
         public void Begin(float time)
         {
+            foreach(var item in animatedItems.Values)item.Visible=false;
             used=0;
             expired.Clear();
             foreach(var pair in bursts)
@@ -379,6 +528,9 @@ namespace RaidReplay
             if(disposed)return;
             disposed=true;
             DisposeImpacts();
+            DisposeCases();
+            foreach(var item in animatedItems.Values)item.Dispose();
+            animatedItems.Clear();
             foreach(var pair in bursts)pair.Value.Dispose();
             foreach(var model in models)if(model){model.SetActive(false); Object.Destroy(model);}
             if(!Loading)Release();

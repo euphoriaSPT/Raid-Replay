@@ -14,6 +14,7 @@ namespace RaidReplay
             public Player Player;
             public Player.AbstractHandsController Hands;
             public Item Held;
+            public bool UsingConsumable;
             public bool Dead;
             private Transform leftCalf, rightCalf, leftFoot, rightFoot;
             private readonly List<Item> worn = new List<Item>(48);
@@ -25,6 +26,7 @@ namespace RaidReplay
             Vector3 lastPosition;
             float lastTime=-1;
             bool inputWarning;
+            bool overlapWarning;
 
             public bool EquipmentChanged(Player player, float now, bool refresh)
             {
@@ -124,7 +126,9 @@ namespace RaidReplay
                 j[16] = Point(b.WeaponRoot, j[2] + look * .22f);
                 j[17] = Point(b.Fireport, j[16] + look * .5f);
                 bool controls = time>=0 && !Dead;
-                if(!controls)
+                // Food, drinks and medicine are rendered as props. Save the
+                // corresponding hand and finger pose on the very same tick.
+                if(!controls || UsingConsumable)
                 {
                 j[4] = Point(b.Upperarms, 0, j[1] - right * .19f);
                 j[6] = Point(b.LeftPalm, j[16] + look * .22f);
@@ -166,6 +170,7 @@ namespace RaidReplay
                 {
                     try
                     {
+                        pose.HandsBusy=UsingConsumable;
                         var hands=player.HandsController?.TryCast<Player.FirearmController>();
                         if(hands!=null) pose.HandsBusy=hands.IsInReloadOperation() || hands.IsInInteraction();
                     }
@@ -185,7 +190,7 @@ namespace RaidReplay
                         pose.Fov = camera.fieldOfView;
                     }
                 }
-                if (controls)
+                if (controls && (!UsingConsumable || pose.Imitation))
                 {
                     try { pose.Motion=ReadControls(player,pose,time); }
                     catch(System.Exception e)
@@ -220,8 +225,8 @@ namespace RaidReplay
                     f.Set(Switch.Landing,state==EPlayerState.JumpLanding);
                     f.Set(Switch.IsVaulting,state is EPlayerState.ClimbOver or EPlayerState.ClimbUp);
                 }
-                if(player.HandsController?.TryCast<Player.FirearmController>() is { } gun)
-                    f.Set(Switch.isAiming,gun.IsAiming);
+                var gun=player.HandsController?.TryCast<Player.FirearmController>();
+                if(gun!=null)f.Set(Switch.isAiming,gun.IsAiming);
                 // While the render skeleton is culled the movement context
                 // and trajectory remain current even if the layer clocks stop.
                 bool live=(!p.Imitation || Plugin.Distant.Value) && bodyReader.Read(player.BodyAnimatorCommon,f.Body,weightsOnly:true);
@@ -237,6 +242,15 @@ namespace RaidReplay
                     LegacyMotion.Look(f,p.Rotation,p.Look);
                     if(p.Stance>=0) f[Axis.Level]=p.Stance;
                     f.Body.Layers=System.Array.Empty<LayerSample>();
+                }
+                if(gun!=null && !p.Imitation && !overlapWarning)
+                {
+                    try { f.RecordOverlap(gun.IsOverlap,gun.OverlapValue); }
+                    catch(System.Exception e)
+                    {
+                        overlapWarning=true;
+                        Plugin.Log.LogWarning("Упор оружия • "+Index,e);
+                    }
                 }
                 if(Hands && Held!=null)
                 {

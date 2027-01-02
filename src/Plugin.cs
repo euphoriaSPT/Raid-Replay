@@ -19,7 +19,7 @@ namespace RaidReplay
     [BepInProcess("EscapeFromTarkov.exe")]
     public sealed partial class Plugin : BepInEx.Unity.IL2CPP.BasePlugin
     {
-        internal const string Version = "2.0.1";
+        internal const string Version = "2.1.0";
         internal const string SptCoreId = "com.sptushonka.core";
         internal new static ReplayLog Log;
         ConfigEntry<int> hz;
@@ -57,6 +57,8 @@ namespace RaidReplay
                 Language.Update(System.Globalization.CultureInfo.CurrentUICulture.Name);
                 settings=new ReplaySettings(Config,record,hz);
                 hooks=new Harmony("local.raidreplay.preview");
+                try { InstallCases(hooks); }
+                catch(Exception e){Log.LogWarning("Запись гильз",e);}
                 try { MenuButton.Install(hooks); archiveEnabled=true; }
                 catch(Exception ex){ Log.LogError("Архив отключён, запись остаётся доступной", ex); }
                 try { CharacterPanel.Install(hooks); }
@@ -107,6 +109,7 @@ namespace RaidReplay
                 catch(Exception e){Log.LogWarning("Автоочистка архива",e);}
             }
             tape=new TapeWriter(folder);
+            StartCases();
             lighting=new FilmLighting();
             visuals=new ModelCapture(folder,info);
             if(soundEnabled) effects=new EffectCapture(()=>capture.Elapsed);
@@ -120,6 +123,7 @@ namespace RaidReplay
         {
             if(tape==null)return false;
             lighting?.Sample(frame.Time);
+            SampleCases(frame.Time);
             try { visuals.Fill(frame); }
             catch(Exception e) { if(!poseWarning){poseWarning=true;Log.LogWarning("Запись скелета", e);} }
             effects?.Tick(frame.Time);
@@ -134,6 +138,7 @@ namespace RaidReplay
         {
             Log.Note($"Recording finish | queued={tape?.Frames} dropped={dropped} t={info.Duration:F2}s");
             var saved=tape;
+            FinishCases(recording.Folder(info));
             tape=null;
             var sound=effects;
             effects=null;
@@ -240,6 +245,7 @@ namespace RaidReplay
             if(ReplayLoop.Owner==this) ReplayLoop.Owner=null;
             void Safe(Action action){try{action();}catch(Exception e){Log.LogWarning("Shutdown",e);}}
             Safe(()=>capture?.Dispose());
+            ClearCases();
             Safe(StopViewer);
             Safe(()=>archive?.Dispose());
             Safe(ReplayUI.Release);

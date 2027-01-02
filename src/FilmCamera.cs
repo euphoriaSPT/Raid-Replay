@@ -163,8 +163,8 @@ namespace RaidReplay
             }
             else flying=false;
             lastMouse=p;
-            float Key(KeyCode c)=>Input.GetKey(c)?1:0;
-            var dir=new Vector3(Key(KeyCode.D)-Key(KeyCode.A),Key(KeyCode.E)-Key(KeyCode.Q),Key(KeyCode.W)-Key(KeyCode.S));
+            var key=settings.Camera.Direction(Input.GetKey);
+            var dir=new Vector3(key.x,key.y,key.z);
             float wheel=inside ? Input.mouseScrollDelta.y : 0;
             if(delta.sqrMagnitude==0 && dir.sqrMagnitude==0 && wheel==0)return;
             var k=BeginCameraEdit();

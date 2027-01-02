@@ -108,8 +108,8 @@ namespace RaidReplay
                 missing>0 ? Tr("Недоступно моделей   ","Unavailable models   ")+missing :
                 plan ? Tr("ЛКМ   ключ или сдвиг плана     /     Колесо   масштаб     /     Tab   3D",
                           "Drag a key or pan the plan     /     Scroll   zoom     /     Tab   3D"):
-                Tr("ПКМ   обзор     /     WASD   полёт     /     Q E   высота     /     Колесо   угол     /     ЛКМ   боец",
-                   "RMB   look     /     WASD   fly     /     Q E   height     /     Scroll   FOV     /     LMB   actor");
+                Tr($"ПКМ   обзор     /     {settings.Camera.MoveLabel}   полёт     /     {settings.Camera.HeightLabel}   высота     /     Колесо   угол     /     ЛКМ   боец",
+                   $"RMB   look     /     {settings.Camera.MoveLabel}   fly     /     {settings.Camera.HeightLabel}   height     /     Scroll   FOV     /     LMB   actor");
             Label(r.x,r.yMax+4,r.width,39,hint,16,alert || Time.unscaledTime<noticeEnd?Gold:Muted,false,TextAnchor.MiddleCenter);
         }
 

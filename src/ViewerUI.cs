@@ -358,7 +358,7 @@ namespace RaidReplay
                 Text(new Rect(x,y,228,34),key,17,Sand,TextAnchor.MiddleLeft,true);
                 Text(new Rect(x+243,y,535,34),action,17,White);y+=35;
             }
-            RowText("W A S D   /   Q E",Language.Pick("Движение   /   вниз и вверх", "Move   /   down and up"));
+            RowText($"{settings.Camera.MoveLabel}   /   {settings.Camera.HeightLabel}",Language.Pick("Движение   /   вниз и вверх", "Move   /   down and up"));
             RowText(Language.Pick("ПКМ   /   колесо", "RMB   /   wheel"),Language.Pick("Повернуть камеру   /   изменить угол обзора", "Rotate camera   /   change field of view"));
             RowText("Shift   /   Ctrl",Language.Pick("Быстрее   /   медленнее. Вместе — максимальная скорость", "Faster   /   slower. Hold both for maximum speed"));
             RowText(Language.Pick("ЛКМ по бойцу", "Click player"),Language.Pick("Подлететь, повторно — вид от лица, ещё раз — выйти", "Fly to player, click again for first person, again to exit"));

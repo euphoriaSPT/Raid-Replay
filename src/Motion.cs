@@ -101,6 +101,7 @@ namespace RaidReplay
         internal static readonly int FlagCount=Enum.GetValues<Switch>().Length;
         internal static readonly int HandView=Array.IndexOf(HandFloats,"ThirdPerson");
         internal static readonly int WeaponLayer=Array.IndexOf(Layers,"Weapon");
+        internal static readonly int Overlap=Array.IndexOf(Integers,"WeaponOverlap");
     }
 
     // Command tracks use only the layer weights. Keep the clocks for
@@ -161,6 +162,21 @@ namespace RaidReplay
         public ItemAnchor? Weapon, Prop;
         public float this[Axis a] { get=>Body.Values[(int)a]; set=>Body.Values[(int)a]=value; }
         public bool Has(Switch f)=>(Body.Flags&(uint)f)!=0;
+        internal bool Blocked=>Body.Integers[AnimatorNames.Overlap]>0 || this[Axis.WeaponOverlapFloat]>0;
+        internal static float ContactDegrees(float pressure,float dip)
+        {
+            if(!(pressure>0) || !(Math.Abs(dip)<70f))return 0;
+            return Math.Clamp(pressure*70f-dip,0f,65f);
+        }
+        internal void RecordOverlap(bool blocked,float strength)
+        {
+            // The procedural offset may be present even when the body Animator
+            // has not set either overlap parameter (in particular in first person).
+            if(!blocked && !(strength>0 && float.IsFinite(strength)))return;
+            Body.Integers[AnimatorNames.Overlap]=1;
+            if(strength>0 && float.IsFinite(strength))
+                this[Axis.WeaponOverlapFloat]=Math.Min(strength,1f);
+        }
         public void Set(Switch f,bool enabled) => Body.Flags=enabled ? Body.Flags|(ulong)f : Body.Flags&~(ulong)f;
 
         public MotionFrame()

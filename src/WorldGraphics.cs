@@ -64,7 +64,7 @@ namespace RaidReplay
             sun.transform.rotation=Quaternion.Euler(angles); sun.intensity=intensity;
             return sun;
         }
-        Material Mat(Color color,bool shaded=false)
+        internal Material Mat(Color color,bool shaded=false)
         {
             var shader=(shaded ? Shader.Find("Standard") : null) ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
             var m=new Material(shader){color=color};

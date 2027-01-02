@@ -7,7 +7,7 @@ namespace RaidReplay
     // a rendered model, so scrubbing and offline output have identical poses.
     internal static class FilmRig
     {
-        internal const int Mesh=60, Prop=70; // Version 1 mesh and held item
+        internal const int Root=29, Mesh=60, Prop=70; // Version 1 weapon root, mesh and held item
         static Vector3 V(UnityEngine.Vector3 v)=>new(v.x,v.y,v.z);
         static Quaternion Q(UnityEngine.Quaternion q)=>new(q.x,q.y,q.z,q.w);
 

@@ -91,6 +91,7 @@ namespace RaidReplay
         int nextReport;
         bool indoor;
         readonly Track[] tracks;
+        readonly ModelLoadGate loads=new();
         readonly List<int> alive=new List<int>();
         readonly List<int> visible=new List<int>();
         readonly float[] rates={.1f,.25f,.5f,1,1.5f,2,4,8};
@@ -130,6 +131,7 @@ namespace RaidReplay
                     var token=scan.Token;
                     bodyScan=Task.Run(()=>TapeReader.ReadDeaths(dir,token),token);
                     shots=library.Shots(info);
+                    BallisticEvents.IndexCadence(shots);
                     string location=info.Map.ToLowerInvariant();
                     indoor=location=="interchange" || location.StartsWith("factory") || location.StartsWith("laboratory") || location=="labyrinth";
                     timeline=new KillTimeline(info);
@@ -173,12 +175,18 @@ namespace RaidReplay
         {
             if(gear!=null){Done=true;return;}
             sound?.Dispose();
+            world?.ReleaseRaidRenderer();
             foreach(var tr in tracks)tr?.Dispose();
+            loads.Collect(Time.frameCount,closing:true);
             objects?.Dispose();
             locomotion?.Dispose();
             unloadAt=Time.unscaledTimeAsDouble;
-            world?.ReleaseRaidRenderer();
-            leaving=map.Unload();
+            leaving=UnloadAfterModels();
+        }
+        async Task UnloadAfterModels()
+        {
+            while(loads.Busy)await GameThread.NextFrame();
+            await map.Unload();
         }
         public void Update()
         {
@@ -520,9 +528,8 @@ namespace RaidReplay
                 flying=true;
             }
             else {flying=false;lastMouse=p;}
-            float Key(KeyCode c)=>Input.GetKey(c)?1:0;
-            var motion=Lens.forward*(Key(KeyCode.W)-Key(KeyCode.S)) + Lens.right*(Key(KeyCode.D)-Key(KeyCode.A)) +
-                Vector3.up*(Key(KeyCode.E)-Key(KeyCode.Q));
+            var dir=settings.Camera.Direction(Input.GetKey);
+            var motion=Lens.forward*dir.z + Lens.right*dir.x + Vector3.up*dir.y;
             bool shift=Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
             bool ctrl=Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
             float speed=shift ? (ctrl ? 72 : 32) : ctrl ? 1.4f : 7;
@@ -560,19 +567,41 @@ namespace RaidReplay
             else if(tactical) world.Render(vision,false,true);
             else world.RenderRaid(Math.Max(1,Screen.width),Math.Max(1,Screen.height),vision);
         }
+        void Retire(ref Preview model)
+        {
+            if(model==null)return;
+            if(!model.Ready){model.Dispose();model=null;return;}
+            model.Hide();
+            loads.Retire(Time.frameCount,ref model);
+        }
+        void StartModel(Track tr,int actor,int wanted)
+        {
+            int frame=Time.frameCount;
+            loads.TryStart(frame,Time.unscaledTimeAsDouble,waitForModels || export!=null,()=>
+            {
+                Plugin.Log.Note($"Model load | actor={actor} model={wanted} t={time:F3} frame={frame} visible={visible.Count}");
+                tr.Next=new Preview(models,wanted,world.Root.transform,world.Layer,false,loads:loads);
+            });
+        }
         void DrawScene()
         {
             world.BeginLines();
             objects.Begin(time);
             missing=pending=0;
-            int inFlight=0;
+            int frame=Time.frameCount;
+            loads.Collect(frame);
             for(int i=0;i<tracks.Length;i++)
             {
                 var tr=tracks[i];
-                if(tr.A==null){if(tr.Model!=null || tr.Next!=null)tr.Dispose();continue;}
-                if(tr.Next!=null && tr.Next.Id!=tr.A.ModelId){tr.Next.Dispose();tr.Next=null;}
+                if(tr.A==null)
+                {
+                    Retire(ref tr.Model);
+                    Retire(ref tr.Next);
+                    tr.FailedId=-1;
+                    continue;
+                }
+                if(tr.Next!=null && tr.Next.Id!=tr.A.ModelId)Retire(ref tr.Next);
                 tr.Flash=0;
-                if(tr.Next?.IsLoading==true) inFlight++;
             }
             foreach(int i in visible)
             {
@@ -580,18 +609,19 @@ namespace RaidReplay
                 int wanted=tr.A.ModelId;
                 if(wanted>=0 && tr.Model?.Id!=wanted && tr.Next==null && tr.FailedId!=wanted && !seekDrag)
                 {
-                    if(tr.Model?.Switch(models,wanted)!=true && inFlight<3)
+                    if(tr.Model?.Switch(models,wanted)!=true)
                     {
-                        tr.Next=new Preview(models,wanted,world.Root.transform,world.Layer,false);
-                        inFlight++;
+                        // Failed switches may already have cleared the old bindings.
+                        // Even a seek to its original ID now requires a fresh model.
+                        Retire(ref tr.Model);
+                        StartModel(tr,i,wanted);
                     }
                 }
                 if(tr.Next?.Ready==true)
                 {
                     // Commit the replacement only when it can be posed this frame.
-                    var old=tr.Model;
                     tr.Model=tr.Next; tr.Next=null; tr.FailedId=-1;
-                    old?.Dispose();
+                    Plugin.Log.Note($"Model ready | actor={i} model={wanted} t={time:F3} frame={frame}");
                 }
                 else if(tr.Next?.Failed==true)
                 {
@@ -599,17 +629,24 @@ namespace RaidReplay
                 }
                 if(wanted<0 || tr.FailedId==wanted)missing++;
                 else if(tr.Model?.Id!=wanted)pending++;
-                if(tr.Model?.Ready==true)
+                if(tr.Model?.Id!=wanted)tr.Model?.Hide();
+                else if(tr.Model.Ready)
                 {
                     tr.Model.Tactical(tactical && vision!=2 ? world.Side(info,i) : null,world.Rifle,tactical);
                     var rig=GameLocomotion.Resolve(info,i);
-                    tr.Model.Animate(tr.A,tr.B,tr.Blend,i==attached,time,sampleSeconds,motionRevision,
+                    var end=tr.B;
+                    if(info.UseItemPose(tr.A))
+                    {
+                        end=info.ItemEnd(tr.A,tr.B);
+                        tr.Model.PlaceItemPose(tr.A,end,tr.Blend,i==attached);
+                    }
+                    else tr.Model.Animate(tr.A,tr.B,tr.Blend,i==attached,time,sampleSeconds,motionRevision,
                         locomotion.For(rig),rig is CharacterRig.Bot or CharacterRig.Boar or CharacterRig.Tagilla,tape);
                     if(tr.A.Alive)
                     {
-                        if(tr.Model.Id==wanted && tr.Model.HasGrenade)
+                        if(tr.Model.HasGrenade)
                             tr.Model.ShowGrenade(!objects.Released(tr.A,time));
-                        else objects.Hand(i,tr.A,tr.B,tr.Blend);
+                        else objects.Hand(i,tr.A,end,tr.Blend,tr.Model,time);
                     }
                     if(tr.FallAge>=0) tr.Model.Settle(tr.Position,tr.Look,tr.FallAge);
                 }
@@ -623,6 +660,7 @@ namespace RaidReplay
             objects.EndFrame();
             if(film!=null)return;
             float ttl=settings.TrailSeconds(tactical);
+            if(ttl<=0)return;
             float window=tactical ? Math.Max(.16f,ttl) : ttl;
             int lo=0, hi=shots.Count;
             while(lo<hi){int mid=(lo+hi)/2;if(shots[mid].Time<time-window) lo=mid+1; else hi=mid;}
@@ -647,6 +685,7 @@ namespace RaidReplay
         {
             bool show=film!=null || !tactical;
             objects.DrawImpacts(time,show);
+            objects.DrawCases(time,show);
             reports.Clear();
             if(show)
             {
@@ -654,7 +693,7 @@ namespace RaidReplay
                 {
                     var shot=shots[i];
                     float age=time-shot.Time;
-                    if(age>1f)break;
+                    if(age>2.5f)break;
                     if(shot.Secondary)continue;
                     var start=shot.Points[0];
                     int actor=shot.Actor<0 ? NearestMuzzle(start):shot.Actor;
@@ -669,7 +708,9 @@ namespace RaidReplay
                 var tr=tracks[actor];
                 if(tr.Model?.Ready!=true)continue;
                 reports.TryGetValue(actor,out var shot);
-                tr.Model.ShowMuzzle(tr.Model.Id==tr.A.ModelId ? shot:null,time,world.Mask);
+                if(tr.Model.Id!=tr.A.ModelId)shot=null;
+                tr.Model.ShowMuzzle(shot!=null && time-shot.Time<=1f ? shot:null,time,world.Mask);
+                tr.Model.ShowBolt(shot,time);
             }
         }
 
@@ -701,10 +742,11 @@ namespace RaidReplay
             {
                 inspection?.Dispose();
                 sound?.Dispose();
+                world?.ReleaseRaidRenderer();
                 if(tracks!=null) foreach(var tr in tracks)tr?.Dispose();
+                loads.Collect(Time.frameCount,closing:true);
                 objects?.Dispose();
                 locomotion?.Dispose();
-                world?.ReleaseRaidRenderer();
                 if(ownsLocation && leaving==null) _=map.Unload();
             }
             finally

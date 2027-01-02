@@ -64,12 +64,28 @@ namespace RaidReplay
         {
             Box(new Rect(x,y,Width,Height),Surface.Modal);
             Section(0,Glyph.Camera,Pick("ПРОСМОТР","PLAYBACK"));
-            Stepper(78,Pick("Масштаб интерфейса","Interface scale"),settings.Zoom,ReplaySettings.MinZoom,ReplaySettings.MaxZoom,5,true);
-            Hint(127,Pick("Масштаб применяется к архиву и повтору.","Applies to the archive and replay controls."));
-            Label(x+left,y+173,Width-2*left,33,Pick("ДОЛГИЕ ТРАЕКТОРИИ ВЫСТРЕЛОВ","LONG-LASTING SHOT TRAILS"),16,Sand,true);
-            Toggle(216,Pick("Обычный режим","Normal mode"),settings.NormalPaths);
-            Toggle(269,Pick("Тактический режим","Tactical mode"),settings.TacticalPaths);
-            Hint(321,Pick("След выстрела остаётся на экране 2,8 с вместо 0,07 с.","Shot trails stay visible for 2.8 seconds instead of 0.07 seconds."));
+            Stepper(70,Pick("Масштаб интерфейса","Interface scale"),settings.Zoom,ReplaySettings.MinZoom,ReplaySettings.MaxZoom,5,true);
+            Caption(122,Pick("Раскладка свободной камеры","Free camera layout"));
+            bool azerty=settings.Azerty.Value;
+            if(Key(right-275,122,135,"QWERTY",azerty ? Surface.Card : Surface.Solid))settings.Azerty.Value=false;
+            if(Key(right-136,122,136,"AZERTY",azerty ? Surface.Solid : Surface.Card))settings.Azerty.Value=true;
+            Label(x+left,y+173,Width-2*left,33,Pick("ТРАЕКТОРИИ ВЫСТРЕЛОВ","SHOT TRAILS"),16,Sand,true);
+            Caption(216,Pick("Обычный режим","Normal mode"));
+            int mode=!settings.ShowNormalTrails.Value ? 0 : settings.NormalPaths.Value ? 2 : 1;
+            if(Key(right-280,216,90,Pick("Выкл.","Off"),mode==0 ? Surface.Solid : Surface.Card))
+                settings.ShowNormalTrails.Value=false;
+            if(Key(right-187,216,92,"0.07 s",mode==1 ? Surface.Solid : Surface.Card))
+            {
+                settings.NormalPaths.Value=false;
+                settings.ShowNormalTrails.Value=true;
+            }
+            if(Key(right-92,216,92,"2.8 s",mode==2 ? Surface.Solid : Surface.Card))
+            {
+                settings.NormalPaths.Value=true;
+                settings.ShowNormalTrails.Value=true;
+            }
+            Toggle(269,Pick("Долгий след в тактическом","Long trails in tactical mode"),settings.TacticalPaths);
+            Hint(321,Pick("Долгий след виден 2,8 с, короткий — 0,07 с.","Long trails last 2.8 seconds. Short trails last 0.07 seconds."));
             Section(376,Glyph.Alert,Pick("ДИАГНОСТИКА","DIAGNOSTICS"));
             Label(x+left,y+454,402,53,Plugin.Log.Location,16,Muted,false,TextAnchor.MiddleLeft,true);
             if(Key(right-221,460,221,Plugin.Log.ReportLabel,enabled:Plugin.Log.ReportAvailable))showReport();

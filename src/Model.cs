@@ -4,6 +4,12 @@ using UnityEngine;
 
 namespace RaidReplay
 {
+    internal sealed class UseSample
+    {
+        public float Time, Phase;
+        public int State, Variant;
+    }
+
     internal sealed class RaidInfo
     {
         public int Version = 1;
@@ -22,6 +28,18 @@ namespace RaidReplay
         public List<Kill> Kills = new List<Kill>();
         // Only temporary items (no equipment slot). Older archives omit these.
         public Dictionary<int,string> HandProps = new();
+        public Dictionary<int,List<UseSample>> ItemAnimations = new();
+        internal bool UseItemPose(Pose p) =>
+            p is {Alive:true,Motion:null,Imitation:false} &&
+            HandProps!=null && HandProps.TryGetValue(p.ModelId,out var path) && path!=null &&
+            (path.StartsWith("assets/content/weapons/usable_items/",StringComparison.Ordinal) ||
+             path.StartsWith("assets/content/items/meds/",StringComparison.Ordinal) ||
+             path.StartsWith("assets/content/items/food/",StringComparison.Ordinal)) &&
+            p.Anchor(0,out _) && p.Anchor(6,out _) && p.Anchor(12,out _) && p.Anchor(23,out _);
+        // A missing hand or a lost mesh anchor is a cut for both tracks.
+        internal Pose ItemEnd(Pose p,Pose next)=>
+            next.ModelId==p.ModelId && next.Actor==p.Actor && UseItemPose(next) &&
+            p.ItemPoint>=0 && next.ItemPoint==p.ItemPoint ? next : p;
         [System.Text.Json.Serialization.JsonIgnore] public readonly GrenadeTape Grenades = new();
         [System.Text.Json.Serialization.JsonIgnore] public HitTape Hits;
         [System.Text.Json.Serialization.JsonIgnore] public List<Shot> Shots = new List<Shot>();
@@ -61,6 +79,7 @@ namespace RaidReplay
 
     internal sealed class Shot
     {
+        [System.Text.Json.Serialization.JsonIgnore] internal float NextShotDelay;
         public int Actor = -1;
         public float Time;
         public Vector3[] Points;
@@ -91,6 +110,33 @@ namespace RaidReplay
         public int ModelId = -1;
         public Vector3[] BonePositions;
         public Quaternion[] BoneRotations;
+        internal int ItemPoint => Anchor(FilmRig.Prop,out _) ? FilmRig.Prop :
+            Anchor(FilmRig.Mesh,out _) ? FilmRig.Mesh : Anchor(FilmRig.Root,out _) ? FilmRig.Root : -1;
+        internal bool Contact(Pose next,float t,out ItemAnchor start,out ItemAnchor end)
+        {
+            start=end=default;
+            if(!Alive || Motion is not {Imitation:false} input)return false;
+            bool same=next is {Alive:true,Motion.Imitation:false} && next.Actor==Actor && next.ModelId==ModelId;
+            bool from=input.Blocked && (t<1 || !same);
+            bool to=same && t>0 && next.Motion.Blocked;
+            if((!from && !to) || !Anchor(FilmRig.Mesh,out start))return false;
+            if(same && next.Anchor(FilmRig.Mesh,out end))return true;
+            end=start;
+            return from;
+        }
+        internal static Vector3 HoldItem(Vector3 center,Vector3 left,Vector3 right)
+        {
+            static System.Numerics.Vector3 V(Vector3 p)=>new(p.x,p.y,p.z);
+            var l=V(left);
+            var r=V(right);
+            var c=V(center);
+            var palm=(c-l).LengthSquared()<(c-r).LengthSquared() ? l : r;
+            float distance=(c-palm).Length();
+            if(distance<=.09f)return center;
+            var point=distance>.5f ? (l+r)*.5f : palm+(c-palm)*(.09f/distance);
+            return new Vector3{x=point.X,y=point.Y,z=point.Z};
+        }
+
         public bool Anchor(int index,out ItemAnchor value)
         {
             value=default;
