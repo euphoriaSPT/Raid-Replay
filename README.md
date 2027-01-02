@@ -2,7 +2,7 @@
 
 Raid Replay automatically records your single-player raids in SPT. Watch a firefight from another player's perspective, inspect the shot that ended it, or use **FilmMaker** to turn the encounter into a video.
 
-**Windows · SPT 5.0.1 · EFT 1.3.5.1.48982 · BepInEx 6 IL2CPP**
+**Windows · SPT 5.0.x · EFT 1.3.5.1.48982 · BepInEx 6 IL2CPP**
 
 [Changelog](CHANGELOG.md) · [FilmMaker guide](docs/FilmMaker.md) · [Reporting a problem](docs/Diagnostics.txt)
 
